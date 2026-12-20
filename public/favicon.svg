@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32" fill="none">
+  <rect width="32" height="32" rx="6" fill="#FFFFFF"/>
+  <!-- Crop-frame corners with bottom-right corner open to suggest removed background -->
+  <path d="M5 12V6a1 1 0 0 1 1-1h6" stroke="#187A5B" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter"/>
+  <path d="M20 5h6a1 1 0 0 1 1 1v6" stroke="#187A5B" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter"/>
+  <path d="M12 27H6a1 1 0 0 1-1-1v-6" stroke="#187A5B" stroke-width="2.5" stroke-linecap="square" stroke-linejoin="miter"/>
+  <!-- Foreground subject shape -->
+  <rect x="11" y="11" width="11" height="11" rx="2" fill="#1E2622"/>
+  <circle cx="22" cy="22" r="2.2" fill="#E6F2EC" stroke="#187A5B" stroke-width="1.5"/>
+</svg>

@@ -1,0 +1,472 @@
+{
+  "name": "SnapCut AI - process-image",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "snapcut-process-image",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "node-webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 320],
+      "webhookId": "snapcut-process-image",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_N8N_WEBHOOK_SECRET_CREDENTIAL_ID",
+          "name": "SnapCut Webhook Secret"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { accepted: true, job_id: $json.body.job_id } }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "node-respond-accepted",
+      "name": "Respond Accepted",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://cloud.leonardo.ai/api/rest/v2/generationssync",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'remove-bg', public: false, ephemeral: true, parameters: { size: 'auto', type: 'auto', format: 'png', channels: 'rgba', guidances: { image_reference: [{ image: { type: 'URL', url: $('Webhook Trigger').first().json.body.source_url } }] } } }) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "id": "node-leonardo-sync",
+      "name": "Call Leonardo remove-bg",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 320],
+      "onError": "continueErrorOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "REPLACE_WITH_LEONARDO_API_KEY_CREDENTIAL_ID",
+          "name": "Leonardo.Ai Bearer Auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const resp = $input.first().json;\nconst trigger = $('Webhook Trigger').first().json.body;\nconst results = resp?.generateSync?.results || resp?.results || [];\nconst first = Array.isArray(results) ? results[0] : null;\nconst resultUrl = first?.url || null;\nconst providerRequestId = resp?.generateSync?.id || resp?.id || null;\n\nif (!resultUrl) {\n  return [{ json: { ok: false, job_id: trigger.job_id, callback_url: trigger.callback_url, provider_request_id: providerRequestId, safe_error_code: 'PROVIDER_EMPTY_RESULT' } }];\n}\n\nreturn [{ json: { ok: true, job_id: trigger.job_id, callback_url: trigger.callback_url, result_url: resultUrl, result_upload: trigger.result_upload, provider_request_id: providerRequestId } }];"
+      },
+      "id": "node-check-result",
+      "name": "Validate Leonardo Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [920, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "cond-ok",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "node-if-ok",
+      "name": "Has Output URL?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1140, 220]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.result_url }}",
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "data"
+            }
+          }
+        }
+      },
+      "id": "node-download-result",
+      "name": "Download Ephemeral Result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1380, 120],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first();\nlet hasAlpha = false;\nlet validPng = false;\ntry {\n  const buf = await this.helpers.getBinaryDataBuffer(0, 'data');\n  if (buf && buf.length >= 33) {\n    const isPng = buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47 && buf[4] === 0x0d && buf[5] === 0x0a && buf[6] === 0x1a && buf[7] === 0x0a;\n    if (isPng) {\n      validPng = true;\n      const colorType = buf[25];\n      hasAlpha = colorType === 4 || colorType === 6;\n      if (!hasAlpha) {\n        let offset = 8;\n        while (offset + 12 <= buf.length) {\n          const len = buf.readUInt32BE(offset);\n          const type = buf.toString('ascii', offset + 4, offset + 8);\n          if (type === 'tRNS') { hasAlpha = true; break; }\n          if (type === 'IEND') break;\n          offset += 12 + len;\n        }\n      }\n    }\n  }\n} catch {\n  validPng = false;\n}\nreturn [{ json: { ...item.json, output_is_valid_png: validPng, output_has_alpha: hasAlpha }, binary: item.binary }];"
+      },
+      "id": "node-inspect-png",
+      "name": "Inspect Output PNG",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1500, 120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Validate Leonardo Output').first().json.result_upload.upload_url }}",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "api_key",
+              "value": "={{ $('Validate Leonardo Output').first().json.result_upload.api_key }}"
+            },
+            {
+              "name": "timestamp",
+              "value": "={{ String($('Validate Leonardo Output').first().json.result_upload.timestamp) }}"
+            },
+            {
+              "name": "signature",
+              "value": "={{ $('Validate Leonardo Output').first().json.result_upload.signature }}"
+            },
+            {
+              "name": "public_id",
+              "value": "={{ $('Validate Leonardo Output').first().json.result_upload.public_id }}"
+            },
+            {
+              "name": "type",
+              "value": "private"
+            },
+            {
+              "name": "allowed_formats",
+              "value": "={{ $('Validate Leonardo Output').first().json.result_upload.allowed_formats }}"
+            },
+            {
+              "name": "overwrite",
+              "value": "0"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "node-upload-cloudinary",
+      "name": "Upload Private Result to Cloudinary",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1740, 120],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const uploaded = $input.first().json;\nconst ctx = $('Validate Leonardo Output').first().json;\nconst inspected = $('Inspect Output PNG').first().json;\n\nconst payload = {\n  job_id: ctx.job_id,\n  status: 'completed',\n  result_public_id: uploaded.public_id,\n  output_width: Number(uploaded.width) || null,\n  output_height: Number(uploaded.height) || null,\n  output_format: 'png',\n  output_has_alpha: Boolean(inspected.output_has_alpha),\n  provider_request_id: ctx.provider_request_id || null\n};\n\nreturn [{ json: { callback_url: ctx.callback_url, raw_body: JSON.stringify(payload) } }];"
+      },
+      "id": "node-build-success",
+      "name": "Build Success Callback Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1860, 120]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.raw_body }}",
+        "dataPropertyName": "signature",
+        "secret": "={{ $env.N8N_CALLBACK_SIGNING_SECRET }}",
+        "encoding": "hex"
+      },
+      "id": "node-sign-success",
+      "name": "Sign Success Callback",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [2080, 120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.callback_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-SnapCut-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "string",
+        "body": "={{ $json.raw_body }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "node-send-success",
+      "name": "Send Success Callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2300, 120]
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $input.first().json || {};\nconst trigger = $('Webhook Trigger').first().json.body;\n\nlet safeCode = input.safe_error_code || 'PROVIDER_ERROR';\nconst statusCode = Number(input.error?.httpCode || input.statusCode || 0);\nconst rawMsg = String(input.error?.message || input.message || '').toLowerCase();\n\nif (statusCode === 429) {\n  safeCode = 'PROVIDER_RATE_LIMITED';\n} else if (statusCode === 504 || rawMsg.includes('timeout') || rawMsg.includes('timed out')) {\n  safeCode = 'PROVIDER_TIMEOUT';\n} else if (statusCode === 400 || statusCode === 422 || rawMsg.includes('moderation') || rawMsg.includes('nsfw') || rawMsg.includes('safety')) {\n  safeCode = 'PROVIDER_MODERATION_BLOCKED';\n}\n\nconst payload = {\n  job_id: trigger.job_id,\n  status: 'failed',\n  safe_error_code: safeCode,\n  provider_request_id: input.provider_request_id || null\n};\n\nreturn [{ json: { callback_url: trigger.callback_url, raw_body: JSON.stringify(payload) } }];"
+      },
+      "id": "node-build-failure",
+      "name": "Build Failure Callback Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1860, 440]
+    },
+    {
+      "parameters": {
+        "action": "hmac",
+        "type": "SHA256",
+        "value": "={{ $json.raw_body }}",
+        "dataPropertyName": "signature",
+        "secret": "={{ $env.N8N_CALLBACK_SIGNING_SECRET }}",
+        "encoding": "hex"
+      },
+      "id": "node-sign-failure",
+      "name": "Sign Failure Callback",
+      "type": "n8n-nodes-base.crypto",
+      "typeVersion": 1,
+      "position": [2080, 440]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.callback_url }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "X-SnapCut-Signature",
+              "value": "={{ $json.signature }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "string",
+        "body": "={{ $json.raw_body }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "id": "node-send-failure",
+      "name": "Send Failure Callback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2300, 440]
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [
+        [
+          {
+            "node": "Respond Accepted",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond Accepted": {
+      "main": [
+        [
+          {
+            "node": "Call Leonardo remove-bg",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call Leonardo remove-bg": {
+      "main": [
+        [
+          {
+            "node": "Validate Leonardo Output",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Failure Callback Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Leonardo Output": {
+      "main": [
+        [
+          {
+            "node": "Has Output URL?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Output URL?": {
+      "main": [
+        [
+          {
+            "node": "Download Ephemeral Result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Failure Callback Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Ephemeral Result": {
+      "main": [
+        [
+          {
+            "node": "Inspect Output PNG",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Failure Callback Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Inspect Output PNG": {
+      "main": [
+        [
+          {
+            "node": "Upload Private Result to Cloudinary",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload Private Result to Cloudinary": {
+      "main": [
+        [
+          {
+            "node": "Build Success Callback Payload",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Build Failure Callback Payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Success Callback Payload": {
+      "main": [
+        [
+          {
+            "node": "Sign Success Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Success Callback": {
+      "main": [
+        [
+          {
+            "node": "Send Success Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Failure Callback Payload": {
+      "main": [
+        [
+          {
+            "node": "Sign Failure Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sign Failure Callback": {
+      "main": [
+        [
+          {
+            "node": "Send Failure Callback",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "none",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false,
+    "saveExecutionProgress": false
+  },
+  "tags": ["snapcut-ai", "production"]
+}

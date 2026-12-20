@@ -1,0 +1,65 @@
+# Supabase local/CLI configuration for SnapCut AI
+project_id = "snapcut-ai"
+
+[api]
+enabled = true
+port = 54321
+schemas = ["public"]
+extra_search_path = ["public"]
+max_rows = 100
+
+[auth]
+enabled = true
+site_url = "http://localhost:5173"
+additional_redirect_urls = [
+  "http://localhost:5173/login",
+  "http://localhost:5173/reset-password",
+  "http://localhost:5173/app"
+]
+jwt_expiry = 3600
+enable_signup = true
+enable_anonymous_sign_ins = false
+
+[auth.email]
+enable_signup = true
+double_confirm_changes = true
+enable_confirmations = true
+
+# Edge Function JWT verification settings
+# Authenticated browser endpoints validate JWT inside the handler as well (defense in depth).
+# Webhook/callback/cleanup endpoints MUST have verify_jwt = false and enforce HMAC/secret checks.
+[functions.create-job]
+verify_jwt = true
+
+[functions.start-processing]
+verify_jwt = true
+
+[functions.job-asset-url]
+verify_jwt = true
+
+[functions.create-checkout]
+verify_jwt = true
+
+[functions.verify-checkout]
+verify_jwt = true
+
+[functions.cancel-subscription]
+verify_jwt = true
+
+[functions.delete-job]
+verify_jwt = true
+
+[functions.delete-account]
+verify_jwt = true
+
+[functions.billing-plans]
+verify_jwt = false
+
+[functions.n8n-callback]
+verify_jwt = false
+
+[functions.razorpay-webhook]
+verify_jwt = false
+
+[functions.cleanup-expired]
+verify_jwt = false
